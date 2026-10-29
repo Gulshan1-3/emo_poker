@@ -1,0 +1,44 @@
+[
+  {
+    "id": "galfond_interview_01",
+    "player": "Phil Galfond",
+    "medium": "Run It Once Podcast / Galfond Challenge Debrief",
+    "topic": "Recovering after down 900k euros against VeniVidi1993",
+    "transcript": "When I was down nearly nine hundred thousand euros, my immediate instinct after every lost session was to fire up another table and force a swing back. That is classic desperation tilt. I recognized that my brain was demanding a win to feel relieved, rather than focusing on quality decisions. I forced myself to stop playing for two weeks. When I returned, every single hand was judged purely on Expected Value: did I play the turn correctly? Did I pick the right sizing? If the answer was yes, the chip loss was irrelevant variance. That cognitive shift from 'I need to make back my money' to 'I need to make +EV decisions' is how I turned the match around."
+  },
+  {
+    "id": "negreanu_interview_01",
+    "player": "Daniel Negreanu",
+    "medium": "WSOP Vlog & Heads-Up Duel Debrief",
+    "topic": "Handling coolers and river suck-outs",
+    "transcript": "In tournament poker, coolers happen all the time. You have pocket Kings, they have pocket Aces; or you flop a set and they hit a two-outer on the river. Early in my career, injustice tilt would consume me: 'Why does this always happen to me?' Now, the second the river hits and I lose half my stack, I take a physical breath. I acknowledge the sting for five seconds, then I reset my mind to: 'What is my stack now? 35 big blinds. What is my optimal push/fold range with 35 blinds?' You cannot carry emotional baggage from hand 14 into hand 15. The moment you do, you start bluffing in spots where you have zero fold equity."
+  },
+  {
+    "id": "hellmuth_interview_01",
+    "player": "Phil Hellmuth",
+    "medium": "PokerGO High Stakes Duel & WSOP Post-Game",
+    "topic": "White Magic vs Tilt and Opponent Exploitation",
+    "transcript": "Listen, everybody knows I get mad when some idiot calls a 3-bet with 8-3 offsuit and hits a full house. That's injustice. But what people miss is that after I vent for thirty seconds, I watch how they react. If an amateur stacks me and starts laughing or talking trash, they think they own me. Then they get greedy and try to bluff me when I check-trap on the river. I adjust immediately: I stop bluffing them completely because they never fold, and I let them hang themselves with their own aggression. When someone is steaming or arrogant, you don't fight their aggression with aggression; you catch them with pure value."
+  },
+  {
+    "id": "holz_interview_01",
+    "player": "Fedor Holz",
+    "medium": "Primed Mind / Pokercode Podcast",
+    "topic": "Emotional regulation and high-stakes composure",
+    "transcript": "At the highest stakes—two hundred and fifty thousand dollar buy-ins—the difference between the top five players is not mathematical knowledge; it's emotional regulation. When you lose an all-in for three million dollars, cortisol floods your brain. If you don't have a structured mental routine, your risk perception warps. Players either become terrified and fold too much, or they become numb and gamble. My regulation routine is attentional deployment: I deliberately shift attention to breathing, relax my shoulder muscles, and mentally disconnect the dollar value from the chip count. Chips are just tools to execute strategy."
+  },
+  {
+    "id": "tendler_case_01",
+    "player": "High Stakes Online Pro (Jared Tendler Case Study)",
+    "medium": "The Mental Game of Poker",
+    "topic": "Revenge Tilt and 3-bet wars",
+    "transcript": "I had a regular at 5/10 NLHE who kept 3-betting my button opens. After the fourth time in an hour, I snapped. My revenge tilt kicked in: I decided 'I'm not letting this guy push me around.' I 4-bet shoved ace-four offsuit for 150 big blinds. He snap-called with pocket Queens and stacked me. Tendler made me analyze that hand: my goal wasn't to win money, my goal was to punish the player. That's a catastrophic mental leak. The rule I developed: if I feel a personal urge to 'teach an opponent a lesson', that is an automatic signal to fold marginal hands and wait for a legitimate premium spot."
+  },
+  {
+    "id": "polk_interview_01",
+    "player": "Doug Polk",
+    "medium": "Upswing Poker / YouTube Strategy Breakdown",
+    "topic": "Overcoming Mistake Tilt and Bad Bluff Hangover",
+    "transcript": "Nothing triggers mistake tilt faster than running a triple-barrel bluff on the river, getting snap-called by bottom pair, and feeling like the biggest donkey in the world. Your immediate thought is: 'I just threw away 80 big blinds, I'm playing like trash.' The cure is solver review logic: in GTO play, bluffs must be caught a certain percentage of the time for the equilibrium to hold. Getting called doesn't mean the bluff was a mistake; it means your opponent had the bluff-catcher in that specific node. Once you realize getting caught bluffing is part of a balanced strategy, the shame disappears and you don't overcorrect by playing passively on the next hand."
+  }
+]

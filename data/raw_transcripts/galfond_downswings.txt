@@ -1,0 +1,11 @@
+SPEAKER: Phil Galfond
+SOURCE: Run It Once Podcast / Galfond Challenge Retrospective
+TOPIC: Managing 900,000 Euro Downswing and Overcoming Desperation Tilt
+
+When you are playing high stakes poker, downswings are inevitable, but experiencing a downswing of nine hundred thousand euros tests every ounce of your psychological conditioning. In the early matches, every time I took a bad beat on the river or lost a coin flip in a six-figure pot, an overwhelming surge of injustice tilt would wash over me. My immediate visceral impulse was to demand instant vindication. I wanted to open another table, increase my aggression, and force a double-up just to erase the financial deficit before going to sleep.
+
+That impulse is what Jared Tendler classifies as desperation tilt. It is the brain's emotional defense mechanism attempting to avoid the pain of loss. But in poker, the table does not care about your chip deficit. The cards have no memory of the previous three hundred hands. When you play out of desperation to 'get even', you widen your continuing range, you bluff in spots with zero fold equity, and you rationalize catastrophic -EV decisions under the guise of being aggressive.
+
+The only way I turned that match around was by implementing strict cognitive reappraisal and situation selection. First, I took an enforced two-week hiatus to sever the emotional momentum of the downswing. Second, when I returned to the felt, I instituted a rigid evaluation criterion: success was no longer defined by whether my chip stack grew or shrunk during a session. Success was measured solely by decision quality. Did I size the turn bet appropriately for my perceived range? Did I make the mathematically correct fold on the river given pot odds? 
+
+Once you truly internalize that variance is an inherent statistical feature of poker rather than a personal injustice, the emotional heat leaves your chest. You realize that a river bad beat is simply the 20% realization of an 80/20 probability distribution. Focusing strictly on Expected Value allows you to play with absolute composure, which completely disarms aggressive opponents looking to exploit your emotional vulnerability.

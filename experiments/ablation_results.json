@@ -1,0 +1,46 @@
+{
+  "1. GTO Baseline": {
+    "win_rate_mbb_per_hand": 29333.33,
+    "win_rate_bb_per_100": 2933.33,
+    "net_chips": 44000,
+    "max_drawdown_bb": 206.0,
+    "max_drawdown_hands": 10,
+    "volatility_bb": 76.05,
+    "sharpe_ratio": 3.857,
+    "regulation_events_fired": 0,
+    "opponent_tilt_detected_count": 0
+  },
+  "2. Unregulated Tilted": {
+    "win_rate_mbb_per_hand": -31280.0,
+    "win_rate_bb_per_100": -3128.0,
+    "net_chips": -46920,
+    "max_drawdown_bb": 9092.0,
+    "max_drawdown_hands": 11,
+    "volatility_bb": 2314.97,
+    "sharpe_ratio": -0.135,
+    "regulation_events_fired": 0,
+    "opponent_tilt_detected_count": 0
+  },
+  "3. Emo-Regulated Pro": {
+    "win_rate_mbb_per_hand": 27973.33,
+    "win_rate_bb_per_100": 2797.33,
+    "net_chips": 41960,
+    "max_drawdown_bb": 2100.0,
+    "max_drawdown_hands": 13,
+    "volatility_bb": 259.63,
+    "sharpe_ratio": 1.077,
+    "regulation_events_fired": 116,
+    "opponent_tilt_detected_count": 0
+  },
+  "4. Full Emo Predator": {
+    "win_rate_mbb_per_hand": 35333.33,
+    "win_rate_bb_per_100": 3533.33,
+    "net_chips": 53000,
+    "max_drawdown_bb": 1508.0,
+    "max_drawdown_hands": 11,
+    "volatility_bb": 238.89,
+    "sharpe_ratio": 1.479,
+    "regulation_events_fired": 0,
+    "opponent_tilt_detected_count": 145
+  }
+}
