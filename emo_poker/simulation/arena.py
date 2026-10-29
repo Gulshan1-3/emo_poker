@@ -31,6 +31,7 @@ class PokerArena:
         small_blind: int = 5,
         big_blind: int = 10,
         rng: Optional[random.Random] = None,
+        snapshot_sims: int = 50,
     ):
         self.agent0 = agent0
         self.agent1 = agent1
@@ -40,6 +41,7 @@ class PokerArena:
         self.small_blind = small_blind
         self.big_blind = big_blind
         self.rng = rng or random.Random()
+        self.snapshot_sims = snapshot_sims
 
         self.game = PokerGame(
             player_names=(agent0.name, agent1.name),
@@ -47,6 +49,7 @@ class PokerArena:
             small_blind=small_blind,
             big_blind=big_blind,
             rng=self.rng,
+            snapshot_sims=snapshot_sims,
         )
 
     def run_match(self, num_hands: int = 1000, rebuy_threshold_bb: int = 20) -> MatchResult:

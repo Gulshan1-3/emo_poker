@@ -94,8 +94,10 @@ class PokerGame:
         small_blind: int = 5,
         big_blind: int = 10,
         rng: Optional[random.Random] = None,
+        snapshot_sims: int = 50,
     ):
         self.rng = rng or random.Random()
+        self.snapshot_sims = snapshot_sims
         self.players = [
             PlayerState(player_id=0, name=player_names[0], stack=starting_stacks[0]),
             PlayerState(player_id=1, name=player_names[1], stack=starting_stacks[1]),
@@ -173,13 +175,13 @@ class PokerGame:
 
     def _record_equity_snapshot(self) -> None:
         # Quick equity evaluation for telemetry / bad beat detection
-        if not self.players[0].hole_cards or not self.players[1].hole_cards:
+        if self.snapshot_sims <= 0 or not self.players[0].hole_cards or not self.players[1].hole_cards:
             return
         e0, _, _ = calculate_equity_monte_carlo(
             self.players[0].hole_cards,
             self.board,
             self.players[1].hole_cards,
-            num_simulations=150,
+            num_simulations=self.snapshot_sims,
             rng=self.rng,
         )
         self.equity_snapshots.append(

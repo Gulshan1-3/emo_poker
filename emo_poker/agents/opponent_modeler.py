@@ -91,9 +91,11 @@ class FullEmoPokerAgent(BasePokerAgent):
         name: str = "Full_Emo_Predator",
         player_id: int = 0,
         rng: Optional[random.Random] = None,
+        mc_sims: int = 100,
     ):
         super().__init__(name=name, player_id=player_id)
         self.rng = rng or random.Random()
+        self.mc_sims = mc_sims
         # Self-regulation modules
         self.state = AffectiveState(tilt=0.0, composure=0.9)
         self.trigger_detector = TriggerDetector()
@@ -131,7 +133,7 @@ class FullEmoPokerAgent(BasePokerAgent):
         equity, _, _ = calculate_equity_monte_carlo(
             hole_cards=curr_player.hole_cards,
             board=game.board,
-            num_simulations=300,
+            num_simulations=self.mc_sims,
             rng=self.rng,
         )
 
@@ -164,7 +166,7 @@ class FullEmoPokerAgent(BasePokerAgent):
                 # Rule 2: Bluff-catch wider. Opponent is bluff-shoving with garbage.
                 # Standard pot odds required threshold discounted by 15%
                 pot_odds = call_cost / (pot + call_cost) if (pot + call_cost) > 0 else 0.5
-                bluff_catch_threshold = max(0.28, pot_odds - 0.15)
+                bluff_catch_threshold = max(pot_odds * 0.85, 0.42)
 
                 if equity >= 0.72:
                     return raise_action or next(a for a in legal_actions if a.action_type == ActionType.CALL)

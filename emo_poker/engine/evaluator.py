@@ -35,73 +35,75 @@ HAND_TYPE_NAMES = {
 
 
 def _evaluate_5_cards(cards: Sequence[Card]) -> Tuple[int, ...]:
-    """Score an exact 5-card poker hand.
+    """Score an exact 5-card poker hand using fast rank/suit matching.
     Returns a comparable tuple: (HandType, tiebreakers...).
     """
     ranks = sorted([int(c.rank) for c in cards], reverse=True)
-    suits = [c.suit for c in cards]
-    is_flush = (len(set(suits)) == 1)
+    r0, r1, r2, r3, r4 = ranks
+    is_flush = (cards[0].suit == cards[1].suit == cards[2].suit == cards[3].suit == cards[4].suit)
 
-    # Check for straight
     is_straight = False
     straight_high = 0
-    unique_ranks = sorted(list(set(ranks)), reverse=True)
-    if len(unique_ranks) == 5:
-        # Check standard 5-card sequence
-        if unique_ranks[0] - unique_ranks[4] == 4:
-            is_straight = True
-            straight_high = unique_ranks[0]
-        # Check Ace-low straight (5-4-3-2-A)
-        elif unique_ranks == [14, 5, 4, 3, 2]:
-            is_straight = True
-            straight_high = 5
+    if r0 - r1 == 1 and r1 - r2 == 1 and r2 - r3 == 1 and r3 - r4 == 1:
+        is_straight = True
+        straight_high = r0
+    elif r0 == 14 and r1 == 5 and r2 == 4 and r3 == 3 and r4 == 2:
+        is_straight = True
+        straight_high = 5
 
     if is_flush and is_straight:
         return (HandType.STRAIGHT_FLUSH, straight_high)
 
-    counts = Counter(ranks)
-    # Order by frequency (descending), then by rank value (descending)
-    grouped = sorted(counts.items(), key=lambda x: (x[1], x[0]), reverse=True)
-    freqs = [count for _, count in grouped]
-    grouped_ranks = [rank for rank, _ in grouped]
+    if r0 == r3:
+        return (HandType.FOUR_OF_A_KIND, r0, r4)
+    if r1 == r4:
+        return (HandType.FOUR_OF_A_KIND, r1, r0)
 
-    if freqs == [4, 1]:
-        return (HandType.FOUR_OF_A_KIND, grouped_ranks[0], grouped_ranks[1])
-
-    if freqs == [3, 2]:
-        return (HandType.FULL_HOUSE, grouped_ranks[0], grouped_ranks[1])
+    if r0 == r2 and r3 == r4:
+        return (HandType.FULL_HOUSE, r0, r3)
+    if r0 == r1 and r2 == r4:
+        return (HandType.FULL_HOUSE, r2, r0)
 
     if is_flush:
-        return (HandType.FLUSH, *ranks)
+        return (HandType.FLUSH, r0, r1, r2, r3, r4)
 
     if is_straight:
         return (HandType.STRAIGHT, straight_high)
 
-    if freqs == [3, 1, 1]:
-        return (HandType.THREE_OF_A_KIND, grouped_ranks[0], grouped_ranks[1], grouped_ranks[2])
+    if r0 == r2:
+        return (HandType.THREE_OF_A_KIND, r0, r3, r4)
+    if r1 == r3:
+        return (HandType.THREE_OF_A_KIND, r1, r0, r4)
+    if r2 == r4:
+        return (HandType.THREE_OF_A_KIND, r2, r0, r1)
 
-    if freqs == [2, 2, 1]:
-        return (HandType.TWO_PAIR, grouped_ranks[0], grouped_ranks[1], grouped_ranks[2])
+    if r0 == r1 and r2 == r3:
+        return (HandType.TWO_PAIR, r0, r2, r4)
+    if r0 == r1 and r3 == r4:
+        return (HandType.TWO_PAIR, r0, r3, r2)
+    if r1 == r2 and r3 == r4:
+        return (HandType.TWO_PAIR, r1, r3, r0)
 
-    if freqs == [2, 1, 1, 1]:
-        return (HandType.ONE_PAIR, grouped_ranks[0], grouped_ranks[1], grouped_ranks[2], grouped_ranks[3])
+    if r0 == r1:
+        return (HandType.ONE_PAIR, r0, r2, r3, r4)
+    if r1 == r2:
+        return (HandType.ONE_PAIR, r1, r0, r3, r4)
+    if r2 == r3:
+        return (HandType.ONE_PAIR, r2, r0, r1, r4)
+    if r3 == r4:
+        return (HandType.ONE_PAIR, r3, r0, r1, r2)
 
-    return (HandType.HIGH_CARD, *ranks)
+    return (HandType.HIGH_CARD, r0, r1, r2, r3, r4)
 
 
-def evaluate_hand(cards: Sequence[Card]) -> Tuple[Tuple[int, ...], str]:
-    """Evaluate 5, 6, or 7 cards and return the best 5-card hand score and name.
-    Score is comparable: score1 > score2 means hand 1 beats hand 2.
-    """
+def evaluate_hand_score(cards: Sequence[Card]) -> Tuple[int, ...]:
+    """Fast evaluation of best 5-card score from 5, 6, or 7 cards."""
     n = len(cards)
+    if n == 5:
+        return _evaluate_5_cards(cards)
     if n < 5:
         raise ValueError(f"Need at least 5 cards to evaluate hand, got {n}")
 
-    if n == 5:
-        score = _evaluate_5_cards(cards)
-        return score, HAND_TYPE_NAMES[HandType(score[0])]
-
-    # 6 or 7 cards: find highest scoring 5-card combination
     best_score: Optional[Tuple[int, ...]] = None
     for comb in itertools.combinations(cards, 5):
         s = _evaluate_5_cards(comb)
@@ -109,7 +111,15 @@ def evaluate_hand(cards: Sequence[Card]) -> Tuple[Tuple[int, ...], str]:
             best_score = s
 
     assert best_score is not None
-    return best_score, HAND_TYPE_NAMES[HandType(best_score[0])]
+    return best_score
+
+
+def evaluate_hand(cards: Sequence[Card]) -> Tuple[Tuple[int, ...], str]:
+    """Evaluate 5, 6, or 7 cards and return the best 5-card hand score and name.
+    Score is comparable: score1 > score2 means hand 1 beats hand 2.
+    """
+    score = evaluate_hand_score(cards)
+    return score, HAND_TYPE_NAMES[HandType(score[0])]
 
 
 def compare_hands(cards1: Sequence[Card], cards2: Sequence[Card]) -> int:
@@ -119,8 +129,8 @@ def compare_hands(cards1: Sequence[Card], cards2: Sequence[Card]) -> int:
       -1 if cards2 wins
        0 if tie / split
     """
-    s1, _ = evaluate_hand(cards1)
-    s2, _ = evaluate_hand(cards2)
+    s1 = evaluate_hand_score(cards1)
+    s2 = evaluate_hand_score(cards2)
     if s1 > s2:
         return 1
     elif s1 < s2:
@@ -132,10 +142,10 @@ def calculate_equity_monte_carlo(
     hole_cards: Sequence[Card],
     board: Sequence[Card],
     opp_hole_cards: Optional[Sequence[Card]] = None,
-    num_simulations: int = 300,
+    num_simulations: int = 200,
     rng: Optional[random.Random] = None
 ) -> Tuple[float, float, float]:
-    """Calculate winning, tying, and losing equity using Monte Carlo rollouts.
+    """Calculate winning, tying, and losing equity using fast Monte Carlo rollouts.
     Returns: (win_prob, tie_prob, loss_prob).
     Total equity = win_prob + 0.5 * tie_prob.
     """
@@ -146,32 +156,35 @@ def calculate_equity_monte_carlo(
 
     remaining_deck = [Card.from_id(i) for i in range(52) if i not in known_ids]
     needed_board = 5 - len(board)
+    needed_cards = (2 if opp_hole_cards is None else 0) + needed_board
 
     wins = 0
     ties = 0
     losses = 0
 
+    h_cards = list(hole_cards)
+    b_cards = list(board)
+    has_opp = opp_hole_cards is not None
+    opp_fixed = list(opp_hole_cards) if has_opp else []
+
     for _ in range(num_simulations):
-        r.shuffle(remaining_deck)
-        sim_deck_idx = 0
-
-        # Opponent cards
-        if opp_hole_cards is None:
-            opp_c = remaining_deck[sim_deck_idx : sim_deck_idx + 2]
-            sim_deck_idx += 2
+        if needed_cards > 0:
+            sampled = r.sample(remaining_deck, needed_cards)
+            if not has_opp:
+                opp_c = sampled[:2]
+                runout = b_cards + sampled[2:]
+            else:
+                opp_c = opp_fixed
+                runout = b_cards + sampled
         else:
-            opp_c = list(opp_hole_cards)
+            opp_c = opp_fixed
+            runout = b_cards
 
-        # Runout board
-        if needed_board > 0:
-            runout = board + remaining_deck[sim_deck_idx : sim_deck_idx + needed_board]
-        else:
-            runout = list(board)
-
-        res = compare_hands(list(hole_cards) + runout, opp_c + runout)
-        if res == 1:
+        s1 = evaluate_hand_score(h_cards + runout)
+        s2 = evaluate_hand_score(opp_c + runout)
+        if s1 > s2:
             wins += 1
-        elif res == 0:
+        elif s1 == s2:
             ties += 1
         else:
             losses += 1

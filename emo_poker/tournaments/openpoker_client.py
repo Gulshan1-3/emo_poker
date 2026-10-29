@@ -14,6 +14,7 @@ except ImportError:
 from emo_poker.agents.base import BasePokerAgent
 from emo_poker.engine.card import Card
 from emo_poker.engine.game import Action, ActionType, PokerGame, Street
+from emo_poker.utils import load_env
 
 
 OPENPOKER_WS_URL = "wss://openpoker.ai/ws"
@@ -28,6 +29,7 @@ class OpenPokerWSClient:
         api_key: Optional[str] = None,
         ws_url: str = OPENPOKER_WS_URL,
     ):
+        load_env()
         self.agent = agent
         self.api_key = api_key or os.environ.get("OPENPOKER_API_KEY", "")
         self.ws_url = ws_url

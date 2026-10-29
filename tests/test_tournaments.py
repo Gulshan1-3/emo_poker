@@ -67,6 +67,18 @@ class TestTournaments(unittest.TestCase):
             self.assertEqual(entry.matches_played, 2)
             self.assertGreaterEqual(entry.points, 0)
 
+    def test_openpoker_ws_client_initialization(self):
+        from emo_poker.tournaments.openpoker_client import OpenPokerWSClient
+        bot = DeepCFRGTOBot(name="TestBot")
+        client = OpenPokerWSClient(agent=bot)
+        self.assertIsNotNone(client.api_key)
+        self.assertFalse(client.connected)
+        self.assertEqual(client.hands_played, 0)
+        # Test action formatting logic without live socket connection
+        action_payload = client._compute_action({"hole_cards": ["Ah", "Kd"], "community_cards": [], "current_bet": 10, "pot": 20})
+        self.assertIn("type", action_payload)
+        self.assertEqual(action_payload["type"], "action")
+
 
 if __name__ == "__main__":
     unittest.main()

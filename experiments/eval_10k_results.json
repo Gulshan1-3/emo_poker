@@ -1,0 +1,138 @@
+{
+  "timestamp": "2026-10-30 00:05:58",
+  "security_verification": {
+    "env_exists": true,
+    "env_permissions": "0o600",
+    "git_ignored": true,
+    "key_loaded": true,
+    "client_initialized": true,
+    "action_payload_valid": true
+  },
+  "card_benchmark": {
+    "num_hands": 10000,
+    "cards_evaluated": 70000,
+    "duration_seconds": 0.748,
+    "hands_per_second": 13369.2,
+    "cards_per_second": 93584.1,
+    "distribution": {
+      "Straight Flush": {
+        "count": 4,
+        "empirical_pct": 0.04,
+        "theoretical_pct": 0.031,
+        "diff_pct": 0.009
+      },
+      "Four of a Kind": {
+        "count": 12,
+        "empirical_pct": 0.12,
+        "theoretical_pct": 0.168,
+        "diff_pct": -0.048
+      },
+      "Full House": {
+        "count": 261,
+        "empirical_pct": 2.61,
+        "theoretical_pct": 2.6,
+        "diff_pct": 0.01
+      },
+      "Flush": {
+        "count": 317,
+        "empirical_pct": 3.17,
+        "theoretical_pct": 3.03,
+        "diff_pct": 0.14
+      },
+      "Straight": {
+        "count": 456,
+        "empirical_pct": 4.56,
+        "theoretical_pct": 4.62,
+        "diff_pct": -0.06
+      },
+      "Three of a Kind": {
+        "count": 500,
+        "empirical_pct": 5.0,
+        "theoretical_pct": 4.83,
+        "diff_pct": 0.17
+      },
+      "Two Pair": {
+        "count": 2369,
+        "empirical_pct": 23.69,
+        "theoretical_pct": 23.5,
+        "diff_pct": 0.19
+      },
+      "One Pair": {
+        "count": 4417,
+        "empirical_pct": 44.17,
+        "theoretical_pct": 43.82,
+        "diff_pct": 0.35
+      },
+      "High Card": {
+        "count": 1664,
+        "empirical_pct": 16.64,
+        "theoretical_pct": 17.41,
+        "diff_pct": -0.77
+      }
+    }
+  },
+  "tournament_simulation": {
+    "total_hands": 10000,
+    "total_chips_won": 576320,
+    "overall_win_rate_bb100": 576.32,
+    "overall_win_rate_mbb": 5763.2,
+    "total_reg_events": 0,
+    "total_opp_tilts_detected": 9607,
+    "total_duration_s": 111.84,
+    "hands_per_second": 89.4,
+    "matchups": [
+      {
+        "opponent": "DeepCFR_GTO_Bot (Equilibrium)",
+        "hands": 2500,
+        "hero_net_chips": 61310,
+        "hero_win_rate_mbb": 2452.4,
+        "hero_win_rate_bb100": 245.24,
+        "hero_max_drawdown_bb": 6108.5,
+        "hero_sharpe": 0.1,
+        "regulation_events": 0,
+        "opponent_tilt_detected": 2494,
+        "duration_s": 27.7,
+        "hands_per_sec": 90.3
+      },
+      {
+        "opponent": "Aggro_Isolator_Bot (Aggression)",
+        "hands": 2500,
+        "hero_net_chips": 6015,
+        "hero_win_rate_mbb": 240.6,
+        "hero_win_rate_bb100": 24.06,
+        "hero_max_drawdown_bb": 120.5,
+        "hero_sharpe": 0.46,
+        "regulation_events": 0,
+        "opponent_tilt_detected": 2392,
+        "duration_s": 22.93,
+        "hands_per_sec": 109.0
+      },
+      {
+        "opponent": "Adaptive_Exploiter_Bot (Counter)",
+        "hands": 2500,
+        "hero_net_chips": 2015,
+        "hero_win_rate_mbb": 80.6,
+        "hero_win_rate_bb100": 8.06,
+        "hero_max_drawdown_bb": 38.5,
+        "hero_sharpe": 0.55,
+        "regulation_events": 0,
+        "opponent_tilt_detected": 2242,
+        "duration_s": 14.76,
+        "hands_per_sec": 169.4
+      },
+      {
+        "opponent": "Tilted_Agent (Emotional Drift)",
+        "hands": 2500,
+        "hero_net_chips": 506980,
+        "hero_win_rate_mbb": 20279.2,
+        "hero_win_rate_bb100": 2027.92,
+        "hero_max_drawdown_bb": 48100.0,
+        "hero_sharpe": 0.15,
+        "regulation_events": 0,
+        "opponent_tilt_detected": 2479,
+        "duration_s": 46.45,
+        "hands_per_sec": 53.8
+      }
+    ]
+  }
+}

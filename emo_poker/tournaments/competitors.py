@@ -17,10 +17,16 @@ class DeepCFRGTOBot(BasePokerAgent):
     - Neutral risk tolerance and stable bet sizing
     """
 
-    def __init__(self, name: str = "DeepCFR_GTO_Bot", player_id: int = 1, rng: Optional[random.Random] = None):
+    def __init__(
+        self,
+        name: str = "DeepCFR_GTO_Bot",
+        player_id: int = 1,
+        rng: Optional[random.Random] = None,
+        mc_sims: int = 100,
+    ):
         super().__init__(name=name, player_id=player_id)
         self.rng = rng or random.Random()
-        self.mc_sims = 300
+        self.mc_sims = mc_sims
 
     def select_action(self, game: PokerGame, legal_actions: List[Action]) -> Action:
         if not legal_actions:
@@ -92,9 +98,16 @@ class AggroIsolatorBot(BasePokerAgent):
     - Puts opponents to tough all-in decisions
     """
 
-    def __init__(self, name: str = "Aggro_Isolator_Bot", player_id: int = 1, rng: Optional[random.Random] = None):
+    def __init__(
+        self,
+        name: str = "Aggro_Isolator_Bot",
+        player_id: int = 1,
+        rng: Optional[random.Random] = None,
+        mc_sims: int = 75,
+    ):
         super().__init__(name=name, player_id=player_id)
         self.rng = rng or random.Random()
+        self.mc_sims = mc_sims
 
     def select_action(self, game: PokerGame, legal_actions: List[Action]) -> Action:
         if not legal_actions:
@@ -104,7 +117,7 @@ class AggroIsolatorBot(BasePokerAgent):
 
         curr = game.players[self.player_id]
         equity, _, _ = calculate_equity_monte_carlo(
-            curr.hole_cards, game.board, num_simulations=150, rng=self.rng
+            curr.hole_cards, game.board, num_simulations=self.mc_sims, rng=self.rng
         )
 
         has_check = any(a.action_type == ActionType.CHECK for a in legal_actions)
@@ -142,9 +155,16 @@ class AggroIsolatorBot(BasePokerAgent):
 class AdaptiveExploiterBot(BasePokerAgent):
     """Tracks opponent statistics and shifts strategies to exploit leaks."""
 
-    def __init__(self, name: str = "Adaptive_Exploiter_Bot", player_id: int = 1, rng: Optional[random.Random] = None):
+    def __init__(
+        self,
+        name: str = "Adaptive_Exploiter_Bot",
+        player_id: int = 1,
+        rng: Optional[random.Random] = None,
+        mc_sims: int = 75,
+    ):
         super().__init__(name=name, player_id=player_id)
         self.rng = rng or random.Random()
+        self.mc_sims = mc_sims
         self.hands_observed = 0
         self.opp_folds = 0
         self.opp_calls = 0
@@ -165,7 +185,7 @@ class AdaptiveExploiterBot(BasePokerAgent):
 
         curr = game.players[self.player_id]
         equity, _, _ = calculate_equity_monte_carlo(
-            curr.hole_cards, game.board, num_simulations=200, rng=self.rng
+            curr.hole_cards, game.board, num_simulations=self.mc_sims, rng=self.rng
         )
 
         has_check = any(a.action_type == ActionType.CHECK for a in legal_actions)
