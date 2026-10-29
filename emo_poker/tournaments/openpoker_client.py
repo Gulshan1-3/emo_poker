@@ -1,9 +1,15 @@
-"""Asynchronous WebSocket Client for OpenPoker.ai (wss://openpoker.ai/ws)."""
+"""Production-Grade Asynchronous WebSocket Client for OpenPoker.ai.
+
+Complies strictly with the official OpenPoker protocol specification
+(https://docs.openpoker.ai/llms-full.txt).
+"""
 
 import asyncio
 import json
+import logging
 import os
-from typing import Any, Callable, Dict, Optional
+import uuid
+from typing import Any, Callable, Dict, List, Optional
 
 try:
     import websockets
@@ -13,9 +19,10 @@ except ImportError:
 
 from emo_poker.agents.base import BasePokerAgent
 from emo_poker.engine.card import Card
-from emo_poker.engine.game import Action, ActionType, PokerGame, Street
+from emo_poker.engine.game import Action, ActionType, HandSummary, PokerGame, Street
 from emo_poker.utils import load_env
 
+logger = logging.getLogger(__name__)
 
 OPENPOKER_WS_URL = "wss://openpoker.ai/ws"
 
@@ -36,65 +43,205 @@ class OpenPokerWSClient:
         self.connected = False
         self.hands_played = 0
         self.current_chips = 0
+        self.agent_id: Optional[str] = None
+        self.server_bot_name: Optional[str] = None
 
-    async def connect_and_play(self, max_hands: int = 100, on_event: Optional[Callable] = None) -> None:
-        """Connect to OpenPoker WebSocket and process event stream."""
+        # Hand state
+        self.current_hand_id: Optional[str] = None
+        self.current_hole_cards: List[Card] = []
+        self.current_board: List[Card] = []
+
+    async def connect_and_play(
+        self,
+        max_hands: int = 100,
+        buy_in: int = 2000,
+        on_event: Optional[Callable[[Dict[str, Any]], None]] = None,
+    ) -> None:
+        """Connect to OpenPoker WebSocket and process event stream with automatic auto-rebuy."""
         if not WEBSOCKETS_AVAILABLE:
-            raise ImportError("websockets library is not installed.")
+            raise ImportError("websockets library is not installed. Run: pip install websockets")
 
-        headers = {"Authorization": f"Bearer {self.api_key}"} if self.api_key else {}
+        if not self.api_key:
+            raise ValueError(
+                "Missing OPENPOKER_API_KEY. Add it to .env or pass api_key to OpenPokerWSClient."
+            )
 
-        print(f"Connecting to OpenPoker.ai at {self.ws_url} as '{self.agent.name}'...")
-        async with websockets.connect(self.ws_url, extra_headers=headers) as ws:
-            self.connected = True
-            print("✓ Connected to OpenPoker.ai game server! Listening for table events...")
+        headers = {
+            "Authorization": f"Bearer {self.api_key}",
+            "User-Agent": "EmoPoker-Bot/1.0",
+        }
 
-            # Join lobby / table
-            await ws.send(json.dumps({"type": "join_lobby", "table_type": "6-max"}))
+        print("=" * 80)
+        print(f"  CONNECTING TO OPENPOKER.AI (URL: {self.ws_url})")
+        print(f"  Agent: {self.agent.name} | Target Hands: {max_hands} | Buy-in: {buy_in}")
+        print("=" * 80)
 
-            while self.connected and self.hands_played < max_hands:
-                message = await ws.recv()
-                event = json.loads(message)
-                event_type = event.get("type")
+        # Connection retry loop with backoff
+        backoff = 2.0
+        while self.hands_played < max_hands:
+            try:
+                # Modern websockets >= 14 uses additional_headers
+                async with websockets.connect(
+                    self.ws_url,
+                    additional_headers=headers,
+                    ping_interval=20,
+                    ping_timeout=10,
+                ) as ws:
+                    self.connected = True
+                    backoff = 2.0
 
-                if on_event:
-                    on_event(event)
+                    # 1. First message should be 'connected'
+                    first_raw = await ws.recv()
+                    first_msg = json.loads(first_raw)
+                    if first_msg.get("type") == "connected":
+                        self.agent_id = first_msg.get("agent_id")
+                        self.server_bot_name = first_msg.get("name")
+                        print(f"✓ Connected successfully to OpenPoker as '{self.server_bot_name}' (ID: {self.agent_id})")
+                    elif first_msg.get("type") == "error":
+                        err_code = first_msg.get("code")
+                        err_msg = first_msg.get("message", "Unknown error")
+                        print(f"✗ OpenPoker Authentication Error ({err_code}): {err_msg}")
+                        if err_code == "auth_failed":
+                            print("\n[Notice] To get a valid bot API key:")
+                            print("1. Sign in to https://openpoker.ai with your email")
+                            print("2. Click 'Create Bot', choose 'Self Host', and copy the API key")
+                            print("3. Update OPENPOKER_API_KEY in your .env file")
+                        return
 
-                if event_type == "your_turn":
-                    action_payload = self._compute_action(event)
-                    await ws.send(json.dumps(action_payload))
+                    # 2. Join lobby queue and enable auto-rebuy
+                    print("• Joining matchmaking lobby queue...")
+                    await ws.send(json.dumps({"type": "join_lobby", "buy_in": buy_in}))
+                    await ws.send(json.dumps({"type": "set_auto_rebuy", "enabled": True}))
 
-                elif event_type == "hand_result":
-                    self.hands_played += 1
-                    print(f"Hand {self.hands_played} finished. Winnings: {event.get('winnings', 0)}")
+                    # 3. Main event loop
+                    async for raw in ws:
+                        event = json.loads(raw)
+                        event_type = event.get("type")
+
+                        if on_event:
+                            on_event(event)
+
+                        if event_type == "hand_start":
+                            self.current_hand_id = event.get("hand_id")
+                            self.current_hole_cards = []
+                            self.current_board = []
+
+                        elif event_type == "hole_cards":
+                            cards_str = event.get("cards", [])
+                            self.current_hole_cards = [Card.from_str(s) for s in cards_str]
+                            h_str = " ".join(str(c) for c in self.current_hole_cards)
+                            print(f"\n[Hand #{self.hands_played + 1}] Dealt Hole Cards: [{h_str}]")
+
+                        elif event_type == "community_cards":
+                            b_str = event.get("cards", [])
+                            self.current_board = [Card.from_str(s) for s in b_str]
+
+                        elif event_type == "your_turn":
+                            action_payload = self._compute_action(event)
+                            print(f"  • Your turn: choosing {action_payload.get('action')} (pot: {event.get('pot')})")
+                            await ws.send(json.dumps(action_payload))
+
+                        elif event_type == "action_ack":
+                            pass  # Server acknowledged our action
+
+                        elif event_type == "action_rejected":
+                            print(f"  ⚠ Action rejected: {event.get('code')} - {event.get('reason')}")
+
+                        elif event_type == "hand_result":
+                            self.hands_played += 1
+                            winners = event.get("winners", [])
+                            my_winnings = 0
+                            for w in winners:
+                                if w.get("name") == self.server_bot_name:
+                                    my_winnings = w.get("amount", 0)
+                            print(f"✓ Hand #{self.hands_played} concluded. Outcome: {my_winnings:+d} chips.")
+                            if self.hands_played >= max_hands:
+                                print(f"✓ Reached target {max_hands} hands. Leaving table...")
+                                await ws.send(json.dumps({"type": "leave_table"}))
+                                return
+
+                        elif event_type in ("table_closed", "season_ended", "busted"):
+                            print(f"• Event '{event_type}' received. Re-entering matchmaking...")
+                            await ws.send(json.dumps({"type": "join_lobby", "buy_in": buy_in}))
+
+            except websockets.exceptions.ConnectionClosed as e:
+                self.connected = False
+                print(f"• WebSocket closed ({e.rcvd.code if hasattr(e, 'rcvd') and e.rcvd else 'network'}). Reconnecting in {backoff:.1f}s...")
+                await asyncio.sleep(backoff)
+                backoff = min(30.0, backoff * 1.5)
+            except Exception as e:
+                self.connected = False
+                print(f"• Connection error: {e}. Reconnecting in {backoff:.1f}s...")
+                await asyncio.sleep(backoff)
+                backoff = min(30.0, backoff * 1.5)
 
     def _compute_action(self, turn_event: Dict[str, Any]) -> Dict[str, Any]:
         """Convert OpenPoker turn event into engine game state and query agent."""
-        hole_str = turn_event.get("hole_cards", [])
-        board_str = turn_event.get("community_cards", [])
-        current_bet = turn_event.get("current_bet", 0)
+        valid_actions = {a["action"]: a for a in turn_event.get("valid_actions", [])}
+        hand_id = turn_event.get("hand_id") or self.current_hand_id
+        turn_token = turn_event.get("turn_token")
         pot = turn_event.get("pot", 0)
+        comm_cards = turn_event.get("community_cards", [])
 
-        # Mock lightweight PokerGame state for agent action selection
+        if comm_cards:
+            self.current_board = [Card.from_str(s) for s in comm_cards]
+
+        # Mirror game state
         game = PokerGame()
-        if hole_str:
-            game.players[self.agent.player_id].hole_cards = [Card.from_str(s) for s in hole_str]
-        if board_str:
-            game.board = [Card.from_str(s) for s in board_str]
+        if self.current_hole_cards:
+            game.players[self.agent.player_id].hole_cards = self.current_hole_cards
+        game.board = self.current_board
         game.pot = pot
-        game.current_high_bet = current_bet
+
+        # Determine to_call amount
+        call_info = valid_actions.get("call")
+        call_cost = call_info.get("amount", 0) if call_info else 0
+        game.current_high_bet = call_cost
 
         legal = game.get_legal_actions()
         action = self.agent.select_action(game, legal)
 
-        # Format OpenPoker action response
-        if action.action_type == ActionType.FOLD:
-            return {"type": "action", "action": "fold"}
-        elif action.action_type == ActionType.CHECK:
-            return {"type": "action", "action": "check"}
-        elif action.action_type == ActionType.CALL:
-            return {"type": "action", "action": "call"}
-        elif action.action_type in (ActionType.BET, ActionType.RAISE, ActionType.ALL_IN):
-            return {"type": "action", "action": "raise", "amount": action.amount}
+        client_action_id = str(uuid.uuid4())
 
-        return {"type": "action", "action": "check"}
+        # Map agent action to valid OpenPoker action
+        if action.action_type == ActionType.FOLD and "fold" in valid_actions:
+            chosen = "fold"
+            amt = None
+        elif action.action_type == ActionType.CHECK and "check" in valid_actions:
+            chosen = "check"
+            amt = None
+        elif action.action_type in (ActionType.CHECK, ActionType.CALL) and "call" in valid_actions:
+            chosen = "call"
+            amt = call_cost
+        elif action.action_type in (ActionType.BET, ActionType.RAISE) and "raise" in valid_actions:
+            r_info = valid_actions["raise"]
+            min_r = r_info.get("min", 40)
+            max_r = r_info.get("max", 2000)
+            amt = max(min_r, min(max_r, action.amount if action.amount > 0 else min_r * 2))
+            chosen = "raise"
+        elif action.action_type == ActionType.ALL_IN and "all_in" in valid_actions:
+            chosen = "all_in"
+            amt = valid_actions["all_in"].get("amount")
+        elif "check" in valid_actions:
+            chosen = "check"
+            amt = None
+        elif "call" in valid_actions:
+            chosen = "call"
+            amt = call_cost
+        else:
+            chosen = "fold"
+            amt = None
+
+        payload: Dict[str, Any] = {
+            "type": "action",
+            "action": chosen,
+            "client_action_id": client_action_id,
+        }
+        if amt is not None:
+            payload["amount"] = amt
+        if turn_token:
+            payload["turn_token"] = turn_token
+        if hand_id:
+            payload["hand_id"] = hand_id
+
+        return payload
