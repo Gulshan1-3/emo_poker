@@ -1,22 +1,22 @@
 {
   "opponent": "DeepCFR_GTO_Bot (Championship Solver)",
   "hands_played": 1000,
-  "seed": 42,
-  "net_chips": 17035,
-  "net_bb": 1703.5,
-  "win_rate_bb100": 170.35,
-  "win_rate_mbb_hand": 1703.5,
-  "std_error_bb100": 274.25,
+  "seed": 1793301167,
+  "net_chips": 14575,
+  "net_bb": 1457.5,
+  "win_rate_bb100": 145.75,
+  "win_rate_mbb_hand": 1457.5,
+  "std_error_bb100": 349.04,
   "ci_95_bb100": [
-    -367.17,
-    707.87
+    -538.36,
+    829.86
   ],
-  "z_statistic": 0.621,
-  "max_drawdown_bb": 1503.5,
-  "hero_wins": 393,
-  "villain_wins": 585,
-  "splits": 22,
-  "duration_seconds": 10.53,
-  "hands_per_second": 95.0,
+  "z_statistic": 0.418,
+  "max_drawdown_bb": 1793.0,
+  "hero_wins": 443,
+  "villain_wins": 533,
+  "splits": 24,
+  "duration_seconds": 11.59,
+  "hands_per_second": 86.3,
   "audit_log_path": "/home/gulshansharma/emo_poker/experiments/audit_1000_hands.jsonl"
 }
