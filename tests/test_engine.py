@@ -8,6 +8,7 @@ from emo_poker.engine.evaluator import (
     compare_hands,
     evaluate_hand,
     calculate_equity_monte_carlo,
+    calculate_equity_multiway,
 )
 
 
@@ -71,6 +72,28 @@ class TestHandEvaluation(unittest.TestCase):
         win, tie, loss = calculate_equity_monte_carlo(aa, board, seven_two, num_simulations=200)
         # AA should heavily dominate 7-2 on K-8-3
         self.assertGreater(win, 0.8)
+
+    def test_calculate_equity_multiway(self):
+        # Pocket Aces on dry board vs 1, 2, and 4 opponents
+        aa = [Card.from_str("As"), Card.from_str("Ah")]
+        board = [Card.from_str("Ks"), Card.from_str("8h"), Card.from_str("3d")]
+
+        # 1 opponent
+        w1, t1, l1 = calculate_equity_multiway(aa, board, num_opponents=1, num_simulations=150)
+        self.assertAlmostEqual(w1 + t1 + l1, 1.0, places=4)
+        self.assertGreater(w1, 0.75)
+
+        # 2 opponents
+        w2, t2, l2 = calculate_equity_multiway(aa, board, num_opponents=2, num_simulations=150)
+        self.assertAlmostEqual(w2 + t2 + l2, 1.0, places=4)
+
+        # 4 opponents
+        w4, t4, l4 = calculate_equity_multiway(aa, board, num_opponents=4, num_simulations=150)
+        self.assertAlmostEqual(w4 + t4 + l4, 1.0, places=4)
+
+        # Multi-way equity must monotonically decrease as opponent count increases
+        self.assertGreater(w1, w2)
+        self.assertGreater(w2, w4)
 
 
 class TestPokerGame(unittest.TestCase):

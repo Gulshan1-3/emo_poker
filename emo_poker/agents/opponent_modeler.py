@@ -2,14 +2,32 @@
 
 import random
 from dataclasses import dataclass, field
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Sequence
 
 from emo_poker.agents.base import BasePokerAgent
 from emo_poker.affective.regulator import EmotionRegulator
 from emo_poker.affective.state import AffectiveState
 from emo_poker.affective.triggers import TriggerDetector
-from emo_poker.engine.evaluator import calculate_equity_monte_carlo
+from emo_poker.engine.card import Card
+from emo_poker.engine.evaluator import calculate_equity_monte_carlo, calculate_equity_multiway
 from emo_poker.engine.game import Action, ActionType, HandSummary, PokerGame, Street
+from emo_poker.engine.ranges import is_hand_in_position_range
+
+
+def is_dry_board(board: Sequence[Card]) -> bool:
+    """Detect dry/uncoordinated board texture (rainbow, low connectivity, paired)."""
+    if len(board) < 3:
+        return True
+    suits = [c.suit for c in board]
+    has_flush_draw = any(suits.count(s) >= 2 for s in set(suits))
+    ranks = sorted([c.rank.value for c in board])
+    has_straight_draw = any(abs(ranks[i + 1] - ranks[i]) <= 2 for i in range(len(ranks) - 1))
+    return not (has_flush_draw and has_straight_draw)
+
+
+def is_wet_board(board: Sequence[Card]) -> bool:
+    """Detect wet/coordinated board texture with flush and straight draws."""
+    return not is_dry_board(board)
 
 
 @dataclass
@@ -106,6 +124,8 @@ class FullEmoPokerAgent(BasePokerAgent):
         self.opp_telemetry = OpponentTelemetry()
         self.cti_detector = CompositeTiltDetector()
         self.opponent_tilted: bool = False
+        self.current_position: str = "BTN"
+        self.current_num_opponents: int = 1
 
     def observe_hand_result(self, summary: HandSummary) -> None:
         opp_id = 1 - self.player_id
@@ -123,19 +143,40 @@ class FullEmoPokerAgent(BasePokerAgent):
         tilt_prob = self.cti_detector.update(opp_id, summary, self.opp_telemetry)
         self.opponent_tilted = (tilt_prob >= 0.45)
 
-    def select_action(self, game: PokerGame, legal_actions: List[Action]) -> Action:
+    def select_action(
+        self,
+        game: PokerGame,
+        legal_actions: List[Action],
+        num_opponents: Optional[int] = None,
+        position: Optional[str] = None,
+    ) -> Action:
         if not legal_actions:
             return Action(ActionType.CHECK)
         if len(legal_actions) == 1:
             return legal_actions[0]
 
         curr_player = game.players[self.player_id]
-        equity, _, _ = calculate_equity_monte_carlo(
-            hole_cards=curr_player.hole_cards,
-            board=game.board,
-            num_simulations=self.mc_sims,
-            rng=self.rng,
-        )
+        n_opp = num_opponents if num_opponents is not None else self.current_num_opponents
+        pos = position if position is not None else self.current_position
+
+        # 1. Multi-way vs Heads-up Equity Calculation
+        if n_opp > 1:
+            raw_equity, _, _ = calculate_equity_multiway(
+                hole_cards=curr_player.hole_cards,
+                board=game.board,
+                num_opponents=n_opp,
+                num_simulations=self.mc_sims,
+                rng=self.rng,
+            )
+            # Normalize equity relative to heads-up scale (average hand has 1/(N+1) equity)
+            equity = min(1.0, raw_equity * (n_opp + 1) / 2.0)
+        else:
+            equity, _, _ = calculate_equity_monte_carlo(
+                hole_cards=curr_player.hole_cards,
+                board=game.board,
+                num_simulations=self.mc_sims,
+                rng=self.rng,
+            )
 
         call_cost = game.current_high_bet - curr_player.current_bet
         pot = game.pot
@@ -148,23 +189,33 @@ class FullEmoPokerAgent(BasePokerAgent):
 
         roll = self.rng.random()
 
+        # 2. Preflop Positional GTO Range Enforcement
+        is_preflop = len(game.board) == 0
+        if is_preflop and len(curr_player.hole_cards) == 2:
+            in_range = is_hand_in_position_range(curr_player.hole_cards, pos)
+            # Unopened pot: open-raise if in range
+            if has_check and in_range and bet_action:
+                return bet_action
+            # Facing a raise: fold out-of-range trash
+            if has_call and not in_range and call_cost > game.big_blind:
+                fold_action = next((a for a in legal_actions if a.action_type == ActionType.FOLD), None)
+                if fold_action:
+                    return fold_action
+
         # ========================================================
         # MODE A: Predatory Exploitation (Opponent is on Tilt)
         # ========================================================
         if self.opponent_tilted:
             # Rule 1: Zero bluffs. Tilted opponents never fold.
             if has_check:
-                # Value bet solid holdings
                 if equity >= 0.60 and bet_action:
                     return bet_action
-                # Monster holding: trap or jam
                 if equity >= 0.85 and all_in_action:
                     return all_in_action
                 return Action(ActionType.CHECK)
 
             if has_call:
-                # Rule 2: Bluff-catch wider. Opponent is bluff-shoving with garbage.
-                # Standard pot odds required threshold discounted by 15%
+                # Rule 2: Bluff-catch wider against tilted opponents
                 pot_odds = call_cost / (pot + call_cost) if (pot + call_cost) > 0 else 0.5
                 bluff_catch_threshold = max(pot_odds * 0.85, 0.42)
 
@@ -203,6 +254,7 @@ class FullEmoPokerAgent(BasePokerAgent):
             return fold_action or legal_actions[0]
 
         return legal_actions[0]
+
 
     def reset(self) -> None:
         self.state = AffectiveState(tilt=0.0, composure=0.9)

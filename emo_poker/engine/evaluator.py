@@ -190,3 +190,72 @@ def calculate_equity_monte_carlo(
             losses += 1
 
     return wins / num_simulations, ties / num_simulations, losses / num_simulations
+
+
+def calculate_equity_multiway(
+    hole_cards: Sequence[Card],
+    board: Sequence[Card],
+    num_opponents: int = 1,
+    num_simulations: int = 150,
+    rng: Optional[random.Random] = None
+) -> Tuple[float, float, float]:
+    """Calculate winning, tying, and losing equity against N opponents using fast Monte Carlo rollouts.
+    Returns: (win_prob, tie_prob, loss_prob).
+    Total equity = win_prob + (0.5 * tie_prob).
+    """
+    if num_opponents <= 1:
+        return calculate_equity_monte_carlo(
+            hole_cards=hole_cards,
+            board=board,
+            num_simulations=num_simulations,
+            rng=rng
+        )
+
+    r = rng or random.Random()
+    known_ids = {c.id for c in hole_cards} | {c.id for c in board}
+    remaining_deck = [Card.from_id(i) for i in range(52) if i not in known_ids]
+
+    needed_board = 5 - len(board)
+    needed_opp_cards = 2 * num_opponents
+    needed_total = needed_opp_cards + needed_board
+
+    if needed_total > len(remaining_deck):
+        num_opponents = max(1, (len(remaining_deck) - needed_board) // 2)
+        needed_opp_cards = 2 * num_opponents
+        needed_total = needed_opp_cards + needed_board
+
+    wins = 0
+    ties = 0
+    losses = 0
+
+    h_cards = list(hole_cards)
+    b_cards = list(board)
+
+    for _ in range(num_simulations):
+        sampled = r.sample(remaining_deck, needed_total)
+        runout = b_cards + sampled[needed_opp_cards:]
+        hero_score = evaluate_hand_score(h_cards + runout)
+
+        hero_beats_all = True
+        hero_tied = False
+
+        for i in range(num_opponents):
+            opp_cards = sampled[2 * i: 2 * i + 2]
+            opp_score = evaluate_hand_score(opp_cards + runout)
+            if opp_score > hero_score:
+                hero_beats_all = False
+                hero_tied = False
+                break
+            elif opp_score == hero_score:
+                hero_beats_all = False
+                hero_tied = True
+
+        if hero_beats_all:
+            wins += 1
+        elif hero_tied:
+            ties += 1
+        else:
+            losses += 1
+
+    return wins / num_simulations, ties / num_simulations, losses / num_simulations
+

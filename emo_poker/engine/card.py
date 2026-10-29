@@ -98,6 +98,14 @@ class Card:
             raise ValueError(f"Cannot parse card string: '{card_str}'")
         return cls(Rank.from_char(r_char), Suit.from_char(s_char))
 
+    @property
+    def rank_char(self) -> str:
+        return self.rank.char
+
+    @property
+    def suit_char(self) -> str:
+        return self.suit.char
+
     def __repr__(self) -> str:
         return f"{self.rank.char}{self.suit.char}"
 

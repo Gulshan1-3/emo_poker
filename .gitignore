@@ -42,3 +42,4 @@ htmlcov/
 data/checkpoints/
 *.pt
 *.bin
+*.jsonl

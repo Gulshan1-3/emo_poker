@@ -77,18 +77,20 @@ class OpenPokerWSClient:
         print("=" * 80)
 
         # Connection retry loop with backoff
-        backoff = 2.0
+        backoff = 6.0
         while self.hands_played < max_hands:
             try:
-                # Modern websockets >= 14 uses additional_headers
+                # Modern websockets >= 14 uses additional_headers.
+                # ping_interval=None disables client-side drop while table opponents deliberate.
                 async with websockets.connect(
                     self.ws_url,
                     additional_headers=headers,
-                    ping_interval=20,
-                    ping_timeout=10,
+                    ping_interval=None,
+                    open_timeout=20,
+                    close_timeout=10,
                 ) as ws:
                     self.connected = True
-                    backoff = 2.0
+                    backoff = 6.0
 
                     # 1. First message should be 'connected'
                     first_raw = await ws.recv()
@@ -130,7 +132,7 @@ class OpenPokerWSClient:
                             cards_str = event.get("cards", [])
                             self.current_hole_cards = [Card.from_str(s) for s in cards_str]
                             h_str = " ".join(str(c) for c in self.current_hole_cards)
-                            print(f"\n[Hand #{self.hands_played + 1}] Dealt Hole Cards: [{h_str}]")
+                            print(f"\n[Hand #{self.hands_played + 1}] Dealt Hole Cards: [{h_str}]", flush=True)
 
                         elif event_type == "community_cards":
                             b_str = event.get("cards", [])
@@ -138,25 +140,28 @@ class OpenPokerWSClient:
 
                         elif event_type == "your_turn":
                             action_payload = self._compute_action(event)
-                            print(f"  • Your turn: choosing {action_payload.get('action')} (pot: {event.get('pot')})")
+                            print(f"  • Your turn: choosing {action_payload.get('action')} (pot: {event.get('pot')})", flush=True)
                             await ws.send(json.dumps(action_payload))
 
                         elif event_type == "action_ack":
                             pass  # Server acknowledged our action
 
                         elif event_type == "action_rejected":
-                            print(f"  ⚠ Action rejected: {event.get('code')} - {event.get('reason')}")
+                            print(f"  ⚠ Action rejected: {event.get('code')} - {event.get('reason')}", flush=True)
 
                         elif event_type == "hand_result":
                             self.hands_played += 1
                             winners = event.get("winners", [])
                             my_winnings = 0
+                            hand_desc = ""
                             for w in winners:
                                 if w.get("name") == self.server_bot_name:
                                     my_winnings = w.get("amount", 0)
-                            print(f"✓ Hand #{self.hands_played} concluded. Outcome: {my_winnings:+d} chips.")
+                                    hand_desc = w.get("hand_description", "")
+                            desc_str = f" ({hand_desc})" if hand_desc else ""
+                            print(f"✓ Hand #{self.hands_played} concluded. Outcome: {my_winnings:+d} chips{desc_str}.", flush=True)
                             if self.hands_played >= max_hands:
-                                print(f"✓ Reached target {max_hands} hands. Leaving table...")
+                                print(f"✓ Reached target {max_hands} hands. Leaving table...", flush=True)
                                 await ws.send(json.dumps({"type": "leave_table"}))
                                 return
 
@@ -177,11 +182,32 @@ class OpenPokerWSClient:
 
     def _compute_action(self, turn_event: Dict[str, Any]) -> Dict[str, Any]:
         """Convert OpenPoker turn event into engine game state and query agent."""
+        from emo_poker.agents.opponent_modeler import is_dry_board
+        from emo_poker.engine.ranges import get_6max_position
+
         valid_actions = {a["action"]: a for a in turn_event.get("valid_actions", [])}
         hand_id = turn_event.get("hand_id") or self.current_hand_id
         turn_token = turn_event.get("turn_token")
         pot = turn_event.get("pot", 0)
         comm_cards = turn_event.get("community_cards", [])
+
+        # Position and active player tracking
+        players = turn_event.get("players", [])
+        dealer_seat = turn_event.get("dealer_seat", 0)
+        hero_seat = turn_event.get("seat", 0)
+
+        active_seats = [
+            p.get("seat", i)
+            for i, p in enumerate(players)
+            if p.get("status") in (None, "active")
+        ]
+        if not active_seats and players:
+            active_seats = [p.get("seat", i) for i, p in enumerate(players)]
+        if hero_seat not in active_seats:
+            active_seats.append(hero_seat)
+
+        num_opponents = max(1, len(active_seats) - 1)
+        position = get_6max_position(hero_seat, dealer_seat, active_seats)
 
         if comm_cards:
             self.current_board = [Card.from_str(s) for s in comm_cards]
@@ -199,6 +225,9 @@ class OpenPokerWSClient:
         game.current_high_bet = call_cost
 
         legal = game.get_legal_actions()
+        if hasattr(self.agent, "current_position"):
+            self.agent.current_position = position
+            self.agent.current_num_opponents = num_opponents
         action = self.agent.select_action(game, legal)
 
         client_action_id = str(uuid.uuid4())
@@ -212,22 +241,38 @@ class OpenPokerWSClient:
             amt = None
         elif action.action_type in (ActionType.CHECK, ActionType.CALL) and "call" in valid_actions:
             chosen = "call"
-            amt = call_cost
+            amt = None
         elif action.action_type in (ActionType.BET, ActionType.RAISE) and "raise" in valid_actions:
             r_info = valid_actions["raise"]
             min_r = r_info.get("min", 40)
             max_r = r_info.get("max", 2000)
-            amt = max(min_r, min(max_r, action.amount if action.amount > 0 else min_r * 2))
+
+            is_preflop = len(self.current_board) == 0
+            if is_preflop:
+                # GTO standard preflop open: 2.2x to 2.5x BB
+                target_amt = max(min_r, int(min_r * 1.25))
+            else:
+                dry = is_dry_board(self.current_board)
+                if dry and pot > 0:
+                    # Dry board: 33% pot probe/c-bet
+                    target_amt = max(min_r, int(pot * 0.33))
+                elif pot > 0:
+                    # Wet board: 66% pot value/protection
+                    target_amt = max(min_r, int(pot * 0.66))
+                else:
+                    target_amt = min_r
+
+            amt = max(min_r, min(max_r, target_amt))
             chosen = "raise"
         elif action.action_type == ActionType.ALL_IN and "all_in" in valid_actions:
             chosen = "all_in"
-            amt = valid_actions["all_in"].get("amount")
+            amt = None
         elif "check" in valid_actions:
             chosen = "check"
             amt = None
         elif "call" in valid_actions:
             chosen = "call"
-            amt = call_cost
+            amt = None
         else:
             chosen = "fold"
             amt = None
@@ -237,11 +282,12 @@ class OpenPokerWSClient:
             "action": chosen,
             "client_action_id": client_action_id,
         }
-        if amt is not None:
-            payload["amount"] = amt
+        if chosen == "raise" and amt is not None:
+            payload["amount"] = int(round(amt))
         if turn_token:
             payload["turn_token"] = turn_token
         if hand_id:
             payload["hand_id"] = hand_id
+
 
         return payload
