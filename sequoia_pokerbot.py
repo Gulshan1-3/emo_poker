@@ -214,6 +214,71 @@ def eval_7_cards(cards: Sequence[FastCard]) -> Tuple[int, ...]:
     return best  # type: ignore
 
 
+def eval_best_hand(cards: Sequence[FastCard]) -> Tuple[int, ...]:
+    """Find the best 5-card score out of 5, 6, or 7 cards."""
+    n = len(cards)
+    if n <= 5:
+        return eval_5_cards(cards)
+    if n == 6:
+        best = None
+        for i in range(6):
+            c5 = [cards[k] for k in range(6) if k != i]
+            s = eval_5_cards(c5)
+            if best is None or s > best:
+                best = s
+        return best  # type: ignore
+    return eval_7_cards(cards)
+
+
+def detect_flop_draw_outs(hole_cards: Sequence[FastCard], board: Sequence[FastCard]) -> Tuple[int, bool, bool]:
+    """Detect draw outs for FastCard instances on flop/turn (< 1.5 us execution)."""
+    if len(board) < 3 or len(hole_cards) < 2:
+        return 0, False, False
+
+    b_suits = [c.suit.value for c in board]
+    h_suits = [c.suit.value for c in hole_cards]
+    all_suits = b_suits + h_suits
+    is_flush_draw = False
+    for s in set(all_suits):
+        if all_suits.count(s) == 4 and h_suits.count(s) >= 1:
+            is_flush_draw = True
+            break
+
+    h_ranks = [c.rank.value for c in hole_cards]
+    all_ranks = set(c.rank.value for c in list(hole_cards) + list(board))
+    ranks_with_ace_as_1 = set(all_ranks)
+    if 14 in all_ranks:
+        ranks_with_ace_as_1.add(1)
+
+    is_oesd = False
+    is_gutshot = False
+
+    for low in range(2, 10):
+        consec_4 = {low, low + 1, low + 2, low + 3}
+        if consec_4.issubset(all_ranks):
+            if any(r in consec_4 for r in h_ranks):
+                is_oesd = True
+                break
+
+    if not is_oesd:
+        for low in range(1, 11):
+            window = set(range(low, low + 5))
+            match = window.intersection(ranks_with_ace_as_1)
+            if len(match) == 4 and any(r in match for r in h_ranks):
+                is_gutshot = True
+                break
+
+    flush_outs = 9 if is_flush_draw else 0
+    straight_outs = 8 if is_oesd else (4 if is_gutshot else 0)
+
+    if is_flush_draw and (is_oesd or is_gutshot):
+        total_outs = flush_outs + straight_outs - (2 if is_oesd else 1)
+    else:
+        total_outs = flush_outs + straight_outs
+
+    return total_outs, is_flush_draw, is_oesd
+
+
 # ==============================================================================
 # 4. LIGHTWEIGHT AFFECTIVE CONTROLLER (Tilt Resistance)
 # ==============================================================================
@@ -298,48 +363,112 @@ class SequoiaPokerBot:
         # ----------------------------------------------------------------------
         if is_preflop and len(hole_cards) == 2:
             notation = card_notation(hole_cards[0], hole_cards[1])
-            pos_range = {
-                "UTG": UTG_RANGE, "MP": MP_RANGE, "CO": CO_RANGE,
-                "BTN": BTN_RANGE, "SB": SB_RANGE, "BB": BTN_RANGE,
-            }.get(position.upper(), CO_RANGE)
 
-            in_range = notation in pos_range
+            # Free check in BB
+            if to_call == 0 and "check" in legal_actions:
+                return {"action": "check"}
 
-            # Unopened pot: raise 2.5x BB
-            if to_call <= big_blind:
-                if in_range and "raise" in legal_actions:
+            # Unopened pot (BTN initial action)
+            if to_call <= big_blind // 2:
+                if notation in BTN_RANGE and "raise" in legal_actions:
                     raise_amt = int(round(big_blind * 2.5))
                     return {"action": "raise", "amount": raise_amt}
-                if "check" in legal_actions:
-                    return {"action": "check"}
-                if in_range and "call" in legal_actions:
+                if notation in BTN_RANGE and "call" in legal_actions:
                     return {"action": "call"}
                 return {"action": "fold"}
 
-            # Facing raise: 3-bet monsters or defend
-            if to_call > big_blind:
-                if notation in UTG_RANGE:
-                    if "raise" in legal_actions and notation in {"AA", "KK", "QQ", "AKs"}:
-                        return {"action": "raise", "amount": to_call * 3}
-                    if "call" in legal_actions:
-                        return {"action": "call"}
-                if in_range and to_call <= big_blind * 3 and "call" in legal_actions:
+            # Facing a raise (BB defense or 3-bet spot)
+            if to_call > big_blind // 2:
+                # 3-bet monsters
+                if notation in {"AA", "KK", "QQ", "JJ", "AKs", "AKo"} and "raise" in legal_actions:
+                    return {"action": "raise", "amount": to_call * 3}
+                # Defend solid hands
+                if notation in CO_RANGE and to_call <= big_blind * 5 and "call" in legal_actions:
                     return {"action": "call"}
                 return {"action": "fold"}
 
         # ----------------------------------------------------------------------
         # Strategy C: Fast Postflop Evaluation with Texture Sizing
         # ----------------------------------------------------------------------
-        # Instant 5/7 card evaluation
+        # Check Tripled Board on River (e.g. 9-9-9-x-x)
+        is_river = len(board) == 5
+        if is_river and len(hole_cards) == 2:
+            b_ranks = [c.rank.value for c in board]
+            rank_counts = {r: b_ranks.count(r) for r in set(b_ranks)}
+            has_trips = any(cnt >= 3 for cnt in rank_counts.values())
+
+            if has_trips:
+                trip_r = next(r for r, cnt in rank_counts.items() if cnt >= 3)
+                h_ranks = [c.rank.value for c in hole_cards]
+                has_quads = (trip_r in h_ranks)
+                has_overpair = (h_ranks[0] == h_ranks[1] and h_ranks[0] in (14, 13))
+
+                # Under-boat: cap river aggression, do not 3-bet or call massive all-in
+                if not has_quads and not has_overpair:
+                    if to_call >= max(int(pot * 0.40), big_blind * 20):
+                        return {"action": "fold"}
+                    if to_call > 0 and "call" in legal_actions:
+                        return {"action": "call"}
+                    if "check" in legal_actions:
+                        return {"action": "check"}
+
+        # Instant 5/6/7 card evaluation
         all_cards = list(hole_cards) + list(board)
-        score = eval_7_cards(all_cards) if len(all_cards) >= 7 else eval_5_cards(all_cards)
+        score = eval_best_hand(all_cards)
         hand_rank = score[0]  # 0=High, 1=Pair, 2=TwoPair, 3=Trips, 4=Straight, 5=Flush, 6=FullHouse, 7=Quads, 8=StrFlush
+
+        # Adjust for board pairs/trips: Hero must hold matching card in hand
+        h_ranks = {c.rank.value for c in hole_cards}
+        if hand_rank == 1:
+            if score[1] not in h_ranks:
+                hand_rank = 0  # Board pair only, Hero has high card
+        elif hand_rank == 2:
+            p1, p2 = score[1], score[2]
+            hole_pairs_count = sum(1 for p in (p1, p2) if p in h_ranks)
+            if hole_pairs_count == 0:
+                hand_rank = 0  # Two pair is purely on the board
+            elif hole_pairs_count == 1:
+                hand_rank = 1  # Hero only has one pair
+        elif hand_rank == 3:
+            if score[1] not in h_ranks:
+                hand_rank = 0  # Board has trips, Hero has high card
 
         # Pot odds
         pot_odds = to_call / (pot + to_call) if (pot + to_call) > 0 else 0.0
 
-        # Texture detection
+        # Texture & Danger Board detection
         is_dry = len(board) >= 3 and len(set(c.suit for c in board)) >= 3
+        is_danger = False
+        if len(board) >= 4:
+            b_suits = [c.suit.value for c in board]
+            has_4flush = any(b_suits.count(s) >= 4 for s in set(b_suits))
+            b_ranks_set = sorted(list(set(c.rank.value for c in board)))
+            if 14 in b_ranks_set:
+                b_ranks_set.insert(0, 1)
+            has_4straight = any(
+                b_ranks_set[i + 3] - b_ranks_set[i] <= 4
+                for i in range(len(b_ranks_set) - 3)
+            )
+            is_danger = has_4flush or has_4straight
+
+        # Danger Board Protection: Never re-raise with non-nut hands, fold medium hands
+        if is_danger and hand_rank < 6:
+            if to_call > max(int(pot * 0.22), big_blind):
+                return {"action": "fold"}
+            if to_call == 0 and "check" in legal_actions:
+                return {"action": "check"}
+            if "call" in legal_actions and pot_odds <= 0.18:
+                return {"action": "call"}
+            return {"action": "fold"}
+
+        # Multiway Turn/River Discipline (Plugging Hand #314 draw-chasing leak)
+        if num_opponents >= 2 and len(board) in (4, 5) and to_call >= max(int(pot * 0.25), big_blind * 2):
+            b_max = max(c.rank.value for c in board) if board else 0
+            has_top_pair_or_better = (hand_rank >= 2) or (
+                hand_rank == 1 and any(c.rank.value >= b_max for c in hole_cards)
+            )
+            if not has_top_pair_or_better:
+                return {"action": "fold"}
 
         # Facing no bet: Check or Value Bet / Probe
         if to_call == 0:
@@ -348,24 +477,74 @@ class SequoiaPokerBot:
                     act = "raise" if "raise" in legal_actions else "bet"
                     size = int(pot * 0.66) if not is_dry else int(pot * 0.40)
                     return {"action": act, "amount": max(big_blind, size)}
-            elif hand_rank == 1 and is_dry:  # One pair on dry board: Small probe
-                if "raise" in legal_actions:
-                    return {"action": "raise", "amount": max(big_blind, int(pot * 0.33))}
+            elif hand_rank == 1:
+                b_max = max(c.rank.value for c in board) if board else 0
+                is_top_pair = any(c.rank.value >= b_max for c in hole_cards)
+                if is_top_pair:
+                    # Top pair / Overpair: Value bet & protection (50% on wet, 33% on dry)
+                    if "raise" in legal_actions or "bet" in legal_actions:
+                        act = "raise" if "raise" in legal_actions else "bet"
+                        size = int(pot * 0.50) if not is_dry else int(pot * 0.33)
+                        return {"action": act, "amount": max(big_blind, size)}
+                elif is_dry and "raise" in legal_actions:  # Middle/bottom pair on dry board: probe
+                    return {"action": "raise", "amount": max(big_blind, int(pot * 0.30))}
             return {"action": "check"}
 
         # Facing a bet: Call, Raise, or Fold
-        # Monster hands (Trips or better): Raise / Re-raise
-        if hand_rank >= 3 and "raise" in legal_actions:
+        # Monster hands (Full house, Quads, Straight Flush): Value Raise / Shove
+        if hand_rank >= 6 and "raise" in legal_actions:
             return {"action": "raise", "amount": max(to_call * 2, int(pot * 0.75))}
 
-        # Solid hands (Two Pair / Strong Pair): Call
-        if hand_rank >= 2 and "call" in legal_actions:
-            return {"action": "call"}
+        # Strong hands (Trips, Straights, Flushes):
+        # Raise once into standard bets, but call 3-bets / large raises to control pot size
+        if hand_rank >= 3:
+            if to_call <= big_blind * 3 and "raise" in legal_actions:
+                return {"action": "raise", "amount": max(to_call * 2, int(pot * 0.60))}
+            if "call" in legal_actions:
+                return {"action": "call"}
+
+        # Solid hands (Two Pair): Value raise small bets, call moderate bets
+        if hand_rank == 2:
+            if to_call <= big_blind * 3 and "raise" in legal_actions:
+                return {"action": "raise", "amount": max(to_call * 2, int(pot * 0.50))}
+            if pot_odds <= 0.42 and "call" in legal_actions:
+                return {"action": "call"}
+            return {"action": "fold"}
+
+        # Flop Check-Raise Semi-Bluffing & Drawing Defense (8+ outs)
+        if len(board) == 3:
+            outs, is_flush_draw, is_oesd = detect_flop_draw_outs(hole_cards, board)
+            if outs >= 12 and "raise" in legal_actions:
+                # Monster combo draw (12+ outs): 100% check-raise semi-bluff
+                return {"action": "raise", "amount": max(to_call * 2, int(pot * 0.65))}
+            elif outs >= 8:
+                # Strong draw (8-9 outs): 18% check-raise semi-bluff (5% if range consolidated)
+                semi_bluff_freq = 0.05 if self.affect.is_range_consolidated else 0.18
+                if self.rng.random() < semi_bluff_freq and "raise" in legal_actions:
+                    return {"action": "raise", "amount": max(to_call * 2, int(pot * 0.50))}
+                # Defend strong draws when getting adequate pot odds
+                if pot_odds <= 0.35 and to_call <= max(int(pot * 0.50), big_blind * 6) and "call" in legal_actions:
+                    return {"action": "call"}
 
         if hand_rank == 1:
-            # Pair: call if pot odds are favorable
-            if pot_odds <= 0.30 and "call" in legal_actions:
-                return {"action": "call"}
+            # Pair: distinguish top pair / overpair from middle / bottom pairs
+            b_max = max(c.rank.value for c in board) if board else 0
+            is_top_pair_or_over = any(c.rank.value >= b_max for c in hole_cards)
+
+            if is_top_pair_or_over:
+                # Top pair / Overpair:
+                # 1. Punish small c-bets on flop/turn by raising
+                if len(board) <= 4 and to_call <= big_blind * 2 and "raise" in legal_actions:
+                    return {"action": "raise", "amount": max(to_call * 2, int(pot * 0.50))}
+                # 2. Bluff-catch larger bets based on pot odds rather than rigid 3 BB cap
+                if pot_odds <= 0.40 and to_call <= max(int(pot * 0.60), big_blind * 8) and "call" in legal_actions:
+                    return {"action": "call"}
+                return {"action": "fold"}
+            else:
+                # Middle / Bottom pair: disciplined pot-odds threshold
+                if pot_odds <= 0.22 and to_call <= big_blind * 3 and "call" in legal_actions:
+                    return {"action": "call"}
+                return {"action": "fold"}
 
         return {"action": "fold"}
 

@@ -43,3 +43,6 @@ data/checkpoints/
 *.pt
 *.bin
 *.jsonl
+
+# Lean / Socket experiment
+client-server/

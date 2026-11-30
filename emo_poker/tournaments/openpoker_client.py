@@ -110,13 +110,25 @@ class OpenPokerWSClient:
                             print("3. Update OPENPOKER_API_KEY in your .env file")
                         return
 
-                    # 2. Join lobby queue and enable auto-rebuy
-                    print("• Joining matchmaking lobby queue...")
+                    # 2. Leave any lingering table, join lobby with fresh buy-in and enable auto-rebuy
+                    print("• Clearing lingering tables and joining matchmaking lobby queue...")
+                    try:
+                        await ws.send(json.dumps({"type": "leave_table"}))
+                        await asyncio.sleep(0.5)
+                    except Exception:
+                        pass
                     await ws.send(json.dumps({"type": "join_lobby", "buy_in": buy_in}))
                     await ws.send(json.dumps({"type": "set_auto_rebuy", "enabled": True}))
 
-                    # 3. Main event loop
-                    async for raw in ws:
+                    # 3. Main event loop with 45s idle watchdog
+                    while True:
+                        try:
+                            raw = await asyncio.wait_for(ws.recv(), timeout=45.0)
+                        except asyncio.TimeoutError:
+                            print("• Idle watchdog (45s no events): refreshing matchmaking...", flush=True)
+                            await ws.send(json.dumps({"type": "join_lobby", "buy_in": buy_in}))
+                            continue
+
                         event = json.loads(raw)
                         event_type = event.get("type")
 
@@ -154,12 +166,71 @@ class OpenPokerWSClient:
                             winners = event.get("winners", [])
                             my_winnings = 0
                             hand_desc = ""
+                            is_hero_winner = False
                             for w in winners:
                                 if w.get("name") == self.server_bot_name:
                                     my_winnings = w.get("amount", 0)
                                     hand_desc = w.get("hand_description", "")
+                                    is_hero_winner = True
                             desc_str = f" ({hand_desc})" if hand_desc else ""
                             print(f"✓ Hand #{self.hands_played} concluded. Outcome: {my_winnings:+d} chips{desc_str}.", flush=True)
+
+                            # Pass hand result to agent's affective observation loop
+                            if hasattr(self.agent, "observe_hand_result"):
+                                from emo_poker.engine.game import HandSummary
+                                pot_total = event.get("pot", event.get("pot_total", 0))
+                                hero_id = getattr(self.agent, "player_id", 0)
+                                winners_list = [hero_id] if is_hero_winner else [1 - hero_id]
+
+                                opp_name = None
+                                for p in event.get("players", []):
+                                    if p.get("name") and p.get("name") != self.server_bot_name:
+                                        opp_name = p.get("name")
+                                        break
+                                if not opp_name:
+                                    for w in winners:
+                                        if w.get("name") and w.get("name") != self.server_bot_name:
+                                            opp_name = w.get("name")
+                                            break
+                                if opp_name and hasattr(self.agent, "current_opp_name"):
+                                    self.agent.current_opp_name = opp_name
+
+                                summary = HandSummary(
+                                    hand_id=self.hands_played,
+                                    winners=winners_list,
+                                    pot_size=pot_total,
+                                    chip_deltas={hero_id: my_winnings},
+                                    board=self.current_board,
+                                    player_cards={hero_id: self.current_hole_cards},
+                                    showdown_occurred=len(self.current_board) == 5,
+                                    hand_names={hero_id: hand_desc},
+                                    equity_snapshots=[],
+                                    action_history=[],
+                                )
+                                if opp_name:
+                                    setattr(summary, "opp_name", opp_name)
+                                self.agent.observe_hand_result(summary)
+
+                                # Display live mental regulation feedback from player interviews
+                                if hasattr(self.agent, "state"):
+                                    st = self.agent.state
+                                    rep = getattr(self.agent, "last_regulation_report", None)
+                                    if rep and rep.applied:
+                                        print(f"  🧠 [Pro Reappraisal]: {rep.mental_dialogue}")
+                                        print(f"  🛡 [Tactical Shift]: {rep.tactical_modifier} (Tilt: {st.tilt:.2f}, Composure: {st.composure:.2f})", flush=True)
+
+                            # Auto-top-up when table stack is short (< 200 chips / 10 BB)
+                            hero_stack = None
+                            for p in event.get("players", []):
+                                if p.get("name") == self.server_bot_name:
+                                    hero_stack = p.get("stack", 0)
+                                    break
+                            if hero_stack is not None and hero_stack < 200 and self.hands_played < max_hands:
+                                print(f"• Table stack critically low ({hero_stack} chips < 10 BB). Topping up from vault via table re-seat...", flush=True)
+                                await ws.send(json.dumps({"type": "leave_table"}))
+                                await asyncio.sleep(1.0)
+                                await ws.send(json.dumps({"type": "join_lobby", "buy_in": buy_in}))
+
                             if self.hands_played >= max_hands:
                                 print(f"✓ Reached target {max_hands} hands. Leaving table...", flush=True)
                                 await ws.send(json.dumps({"type": "leave_table"}))
@@ -209,6 +280,14 @@ class OpenPokerWSClient:
         num_opponents = max(1, len(active_seats) - 1)
         position = get_6max_position(hero_seat, dealer_seat, active_seats)
 
+        # Sync known opponent profile
+        if hasattr(self.agent, "load_opponent_profile"):
+            for p in players:
+                p_name = p.get("name")
+                if p_name and p_name != self.server_bot_name:
+                    self.agent.load_opponent_profile(p_name)
+                    break
+
         if comm_cards:
             self.current_board = [Card.from_str(s) for s in comm_cards]
 
@@ -219,10 +298,25 @@ class OpenPokerWSClient:
         game.board = self.current_board
         game.pot = pot
 
-        # Determine to_call amount
+        # Determine to_call amount and game blinds
         call_info = valid_actions.get("call")
-        call_cost = call_info.get("amount", 0) if call_info else 0
-        game.current_high_bet = call_cost
+        call_cost = (
+            call_info.get("amount")
+            if (call_info and call_info.get("amount") is not None)
+            else turn_event.get("to_call", turn_event.get("call_amount", 0))
+        )
+        game.big_blind = turn_event.get("big_blind", 20)
+        game.small_blind = turn_event.get("small_blind", 10)
+
+        # Sync game high bet with OpenPoker valid actions
+        if "check" in valid_actions:
+            game.current_high_bet = 0
+            game.players[self.agent.player_id].current_bet = 0
+        elif "call" in valid_actions:
+            game.current_high_bet = max(call_cost, game.big_blind)
+            game.players[self.agent.player_id].current_bet = 0
+        else:
+            game.current_high_bet = call_cost
 
         legal = game.get_legal_actions()
         if hasattr(self.agent, "current_position"):
@@ -249,8 +343,13 @@ class OpenPokerWSClient:
 
             is_preflop = len(self.current_board) == 0
             if is_preflop:
-                # GTO standard preflop open: 2.2x to 2.5x BB
-                target_amt = max(min_r, int(min_r * 1.25))
+                # Distinguish standard open-raise vs positional 3-bet
+                is_3bet = call_cost > game.big_blind
+                if is_3bet:
+                    sizing_mult = 1.35 if position in ("BTN", "CO") else 1.50
+                    target_amt = max(min_r, int(min_r * sizing_mult))
+                else:
+                    target_amt = max(min_r, int(min_r * 1.25))
             else:
                 dry = is_dry_board(self.current_board)
                 if dry and pot > 0:

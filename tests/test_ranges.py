@@ -82,6 +82,62 @@ class TestPositionalRanges(unittest.TestCase):
         self.assertLess(len(UTG_RANGE), len(CO_RANGE))
         self.assertLess(len(CO_RANGE), len(BTN_RANGE))
 
+    def test_q4s_not_in_sb_range(self):
+        q4s = [Card.from_str("Qs"), Card.from_str("4s")]
+        self.assertFalse(is_hand_in_position_range(q4s, "SB"))
+        self.assertFalse(is_hand_in_position_range(q4s, "UTG"))
+        self.assertTrue(is_hand_in_position_range(q4s, "BTN"))
+
+    def test_strict_preflop_out_of_range_fold(self):
+        from emo_poker.agents.opponent_modeler import FullEmoPokerAgent
+        from emo_poker.engine.game import PokerGame, ActionType
+        agent = FullEmoPokerAgent(name="TestAgent")
+        agent.current_position = "SB"
+        game = PokerGame()
+        game.players[agent.player_id].hole_cards = [Card.from_str("Qs"), Card.from_str("4s")]
+        game.board = []
+        game.current_high_bet = 40
+        legal = game.get_legal_actions()
+        action = agent.select_action(game, legal)
+        self.assertEqual(action.action_type, ActionType.FOLD)
+
+    def test_tripled_board_under_boat_defense(self):
+        from emo_poker.agents.opponent_modeler import FullEmoPokerAgent
+        from emo_poker.engine.game import PokerGame, ActionType
+        agent = FullEmoPokerAgent(name="TestAgent")
+        game = PokerGame()
+        game.players[agent.player_id].hole_cards = [Card.from_str("Qs"), Card.from_str("4s")]
+        # Board with three 9s (9c 9h 9d Qc Jd)
+        game.board = [
+            Card.from_str("Qc"), Card.from_str("9c"), Card.from_str("9h"),
+            Card.from_str("Jd"), Card.from_str("9d")
+        ]
+        game.pot = 1000
+        game.current_high_bet = 600
+        legal = game.get_legal_actions()
+        action = agent.select_action(game, legal)
+        # Should NOT raise or all-in; should fold against heavy bet with under-boat
+        self.assertEqual(action.action_type, ActionType.FOLD)
+
+    def test_danger_board_two_pair_defense(self):
+        from emo_poker.agents.opponent_modeler import FullEmoPokerAgent
+        from emo_poker.engine.game import PokerGame, ActionType
+        agent = FullEmoPokerAgent(name="TestAgent")
+        game = PokerGame()
+        # Hand #2681 scenario: Kd Jh on Td Qc 2d Kc Jd
+        game.players[agent.player_id].hole_cards = [Card.from_str("Kd"), Card.from_str("Jh")]
+        game.board = [
+            Card.from_str("Td"), Card.from_str("Qc"), Card.from_str("2d"),
+            Card.from_str("Kc"), Card.from_str("Jd")
+        ]
+        game.pot = 1000
+        game.current_high_bet = 300
+        legal = game.get_legal_actions()
+        action = agent.select_action(game, legal)
+        # Should fold rather than paying off a straight on a 4-straight board
+        self.assertEqual(action.action_type, ActionType.FOLD)
+
 
 if __name__ == "__main__":
     unittest.main()
+
